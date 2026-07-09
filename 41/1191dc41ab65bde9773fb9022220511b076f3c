@@ -1,0 +1,45 @@
+src/app/components/ToolApprovalInterrupt.tsx
+  s_28aa3dcdca0551::t_2f4f548721ae2a 7-11,13,22-27,39-44,47-59,67-76,91-100,113-114,117-119,123-136,174,180-182,233-246,255-257,262-266,310,315-317,322-323,329,331-332,346-356
+  s_28aa3dcdca0551::t_a0a7b15bc0d2b0 6
+  s_28aa3dcdca0551::t_10b29e7eac0d4c 357-359
+src/app/types/types.ts
+  s_28aa3dcdca0551::t_6ea562a7ac5774 1-2,45-66,71,77,83
+src/app/components/ChatInterface.tsx
+  s_28aa3dcdca0551::t_714c096470d4f5 279,283,298,310-312,318-319,322,324-325,327,332-347,349-436,456,459,497,654-655,670,707-723
+  s_28aa3dcdca0551::t_f258b3c678b248 35,93-121,127,743
+  s_28aa3dcdca0551::t_4c3d54264c4f68 331
+  s_28aa3dcdca0551::t_8c4a32196ace3b 19,27,67-92,122-126,128-163,166,323,326,328-330,348,698-704,730-731
+  s_28aa3dcdca0551::t_6dcf7c9cc72579 164-165
+  s_28aa3dcdca0551::t_2990a440dfca08 167-169
+  s_28aa3dcdca0551::t_08273b4d4b1813 705-706
+  s_28aa3dcdca0551::t_bc57cdabe5bff6 724-729
+  s_28aa3dcdca0551::t_c93dada746dbd4 732-734,740-742
+  s_28aa3dcdca0551::t_3fbe8269e40149 744-746
+src/app/hooks/useChat.ts
+  s_28aa3dcdca0551::t_81c7384d78eac8 9,121,125,132-134,155,163-164,192,207-208,314-315,342,344,349,362
+  s_28aa3dcdca0551::t_3885bcd8eb5a52 3,30-95,135-153,345-348,350
+  s_28aa3dcdca0551::t_f4a8bce4475305 10,115-120,122-124,126-131,154,156-162,165-177,189-191,193-200,202,247-249,260-262,267-273,292-293,302-304,316-320,327-334,341,343,363
+  s_28aa3dcdca0551::t_23d2f800c14d33 96-98
+  s_28aa3dcdca0551::t_c0d3464bc3ce57 201
+  s_28aa3dcdca0551::t_3f4b7d7d7f0323 203-206
+  s_28aa3dcdca0551::t_3c94354728e3f7 209-211
+  s_28aa3dcdca0551::t_5a9c1de38ece33 313
+  s_28aa3dcdca0551::t_62811c0822ac6f 351-353,359-361
+  s_28aa3dcdca0551::t_d886dffba6fafb 364
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.10",
+  "base_commit_sha": "411191dc41ab65bde9773fb9022220511b076f3c",
+  "prompts": {},
+  "sessions": {
+    "s_28aa3dcdca0551": {
+      "agent_id": {
+        "tool": "DeputyDev",
+        "id": "449726",
+        "model": "OPENROUTER_GPT_5_POINT_4"
+      },
+      "human_author": "Narendra Singodia <narendra.singodia@1mg.com>"
+    }
+  }
+}
