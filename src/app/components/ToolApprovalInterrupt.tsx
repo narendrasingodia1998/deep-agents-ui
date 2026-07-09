@@ -35,6 +35,7 @@ export function ToolApprovalInterrupt({
   const [isEditing, setIsEditing] = useState(false);
   const [editedArgs, setEditedArgs] = useState<Record<string, unknown>>({});
   const [showRejectionInput, setShowRejectionInput] = useState(false);
+  const [showArgs, setShowArgs] = useState(false);
 
   const schema = getInterruptSchema(reviewConfig);
 
@@ -177,28 +178,37 @@ export function ToolApprovalInterrupt({
 
       {/* Description */}
       {actionRequest.description && (
-        <div className="mb-3 max-h-40 overflow-y-auto text-sm">
+        <div className="mb-4 text-sm [&_h1]:!mt-0 [&_h1]:!mb-2 [&_h2]:!mt-0 [&_h2]:!mb-2 [&_h3]:!mt-0 [&_h3]:!mb-2 [&_h4]:!mt-0 [&_h4]:!mb-2 [&_p]:!mb-2">
           <MarkdownContent content={actionRequest.description} />
         </div>
       )}
 
-      {/* Tool Info Card */}
-      <div className="mb-4 rounded-sm border border-border bg-background p-3">
-        <div className="mb-2">
-          <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            Tool
+      {/* Tool & Compact Args */}
+      <div className="mb-4 rounded-sm border border-border bg-background">
+        <div className="flex items-center justify-between gap-2 p-3">
+          <span className="text-xs font-medium text-muted-foreground">
+            Tool:{" "}
+            <span className="font-mono text-foreground">
+              {actionRequest.name}
+            </span>
           </span>
-          <p className="mt-1 font-mono text-sm font-medium text-foreground">
-            {actionRequest.name}
-          </p>
+          {!isEditing && Object.keys(actionRequest.args).length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowArgs(!showArgs)}
+              className="text-xs font-medium text-muted-foreground hover:text-foreground"
+            >
+              {showArgs ? "▲ Hide" : "▶ Show"} args
+            </button>
+          )}
         </div>
 
         {isEditing ? (
-          <div>
-            <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+          <div className="border-t border-border p-3">
+            <span className="mb-2 block text-xs font-medium uppercase tracking-wider text-muted-foreground">
               Edit Arguments
             </span>
-            <div className="mt-2 space-y-3">
+            <div className="space-y-3">
               {Object.entries(actionRequest.args).map(([key, value]) => (
                 <div key={key}>
                   <label className="mb-1 block text-xs font-medium text-foreground">
@@ -225,27 +235,26 @@ export function ToolApprovalInterrupt({
               ))}
             </div>
           </div>
-        ) : (
-          <div>
-            <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-              Arguments
-            </span>
-            <div className="mt-2 max-h-60 space-y-2 overflow-y-auto">
+        ) : showArgs ? (
+          <div className="border-t border-border p-3">
+            <div className="space-y-2">
               {Object.entries(actionRequest.args).map(([key, value]) => (
                 <div key={key} className="rounded-sm border border-border">
-                  <div className="flex items-center justify-between bg-muted/30 p-2 text-xs font-mono font-medium text-foreground">
+                  <div className="bg-muted/30 p-2 text-xs font-mono font-medium text-foreground">
                     {key}
                   </div>
                   <div className="border-t border-border bg-muted/20 p-2">
                     <pre className="m-0 overflow-x-auto whitespace-pre-wrap break-all font-mono text-xs text-foreground">
-                      {typeof value === "string" ? value : JSON.stringify(value, null, 2)}
+                      {typeof value === "string"
+                        ? value
+                        : JSON.stringify(value, null, 2)}
                     </pre>
                   </div>
                 </div>
               ))}
             </div>
           </div>
-        )}
+        ) : null}
       </div>
 
       {/* Rejection Message Input */}
