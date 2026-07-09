@@ -16,6 +16,7 @@ import {
   Clock,
   Circle,
   FileIcon,
+  Play,
 } from "lucide-react";
 import { ChatMessage } from "@/app/components/ChatMessage";
 import type {
@@ -23,6 +24,7 @@ import type {
   ToolCall,
   ActionRequest,
   ReviewConfig,
+  ToolApprovalInterruptData,
 } from "@/app/types/types";
 import { Assistant, Message } from "@langchain/langgraph-sdk";
 import { extractStringFromMessageContent } from "@/app/utils/utils";
@@ -30,6 +32,7 @@ import { useChatContext } from "@/providers/ChatProvider";
 import { cn } from "@/lib/utils";
 import { useStickToBottom } from "use-stick-to-bottom";
 import { FilesPopover } from "@/app/components/TasksFilesSidebar";
+import { ToolApprovalInterrupt } from "@/app/components/ToolApprovalInterrupt";
 
 interface ChatInterfaceProps {
   assistant: Assistant | null;
@@ -61,6 +64,113 @@ const getStatusIcon = (status: TodoItem["status"], className?: string) => {
   }
 };
 
+const isObject = (value: unknown): value is Record<string, unknown> => {
+  return typeof value === "object" && value !== null;
+};
+
+const parseHumanInterrupt = (
+  value: Record<string, unknown>
+): ToolApprovalInterruptData | null => {
+  const actionRequest = value["action_request"];
+  const config = value["config"];
+
+  if (!isObject(actionRequest) || !isObject(config)) {
+    return null;
+  }
+
+  const actionName =
+    typeof actionRequest["action"] === "string"
+      ? actionRequest["action"]
+      : typeof actionRequest["name"] === "string"
+        ? actionRequest["name"]
+        : "unknown";
+
+  const allowedDecisions: string[] = [];
+  if (config["allow_accept"] === true) allowedDecisions.push("approve");
+  if (config["allow_edit"] === true) allowedDecisions.push("edit");
+  if (config["allow_respond"] === true) allowedDecisions.push("respond");
+  if (config["allow_ignore"] === true) allowedDecisions.push("ignore");
+
+  return {
+    schema: "agent_inbox",
+    action_requests: [
+      {
+        name: actionName,
+        originalActionName:
+          typeof actionRequest["action"] === "string"
+            ? actionRequest["action"]
+            : actionName,
+        args: isObject(actionRequest["args"])
+          ? (actionRequest["args"] as Record<string, unknown>)
+          : {},
+        description:
+          typeof value["description"] === "string"
+            ? value["description"]
+            : undefined,
+      },
+    ],
+    review_configs: [
+      {
+        actionName,
+        allowedDecisions,
+        schema: "agent_inbox",
+      },
+    ],
+  };
+};
+
+const findToolApprovalInterruptData = (
+  value: unknown
+): ToolApprovalInterruptData | null => {
+  if (isObject(value)) {
+    const topLevelResult = parseHumanInterrupt(value);
+    if (topLevelResult) return topLevelResult;
+  }
+
+  const queue: unknown[] = [value];
+  const visited = new Set<unknown>();
+
+  while (queue.length > 0) {
+    const currentValue = queue.shift();
+    if (currentValue == null || visited.has(currentValue)) {
+      continue;
+    }
+
+    visited.add(currentValue);
+
+    if (Array.isArray(currentValue)) {
+      queue.push(...currentValue);
+      continue;
+    }
+
+    if (!isObject(currentValue)) {
+      continue;
+    }
+
+    const nestedResult = parseHumanInterrupt(currentValue);
+    if (nestedResult) return nestedResult;
+
+    const actionRequests = currentValue["action_requests"];
+    const reviewConfigs = currentValue["review_configs"];
+
+    if (Array.isArray(actionRequests) || Array.isArray(reviewConfigs)) {
+      return {
+        schema: "review",
+        action_requests: Array.isArray(actionRequests)
+          ? (actionRequests as ActionRequest[])
+          : [],
+        review_configs: Array.isArray(reviewConfigs)
+          ? (reviewConfigs as ReviewConfig[])
+          : undefined,
+      };
+    }
+
+    queue.push(...Object.values(currentValue));
+  }
+
+  return null;
+};
+
 export const ChatInterface = React.memo<ChatInterfaceProps>(({ assistant }) => {
   const [metaOpen, setMetaOpen] = useState<"tasks" | "files" | null>(null);
   const tasksContainerRef = useRef<HTMLDivElement | null>(null);
@@ -79,48 +189,21 @@ export const ChatInterface = React.memo<ChatInterfaceProps>(({ assistant }) => {
     isLoading,
     isThreadLoading,
     interrupt,
+    threadStatus,
     sendMessage,
+    continueStream,
     stopStream,
     resumeInterrupt,
   } = useChatContext();
 
   const submitDisabled = isLoading || !assistant;
 
-  const handleSubmit = useCallback(
-    (e?: FormEvent) => {
-      if (e) {
-        e.preventDefault();
-      }
-      const messageText = input.trim();
-      if (!messageText || isLoading || submitDisabled) return;
-      sendMessage(messageText);
-      setInput("");
-    },
-    [input, isLoading, sendMessage, setInput, submitDisabled]
-  );
-
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (submitDisabled) return;
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        handleSubmit();
-      }
-    },
-    [handleSubmit, submitDisabled]
-  );
-
-  // TODO: can we make this part of the hook?
   const processedMessages = useMemo(() => {
-    /*
-     1. Loop through all messages
-     2. For each AI message, add the AI message, and any tool calls to the messageMap
-     3. For each tool message, find the corresponding tool call in the messageMap and update the status and output
-    */
     const messageMap = new Map<
       string,
       { message: Message; toolCalls: ToolCall[] }
     >();
+
     messages.forEach((message: Message) => {
       if (message.type === "ai") {
         const toolCallsInMessage: Array<{
@@ -131,6 +214,7 @@ export const ChatInterface = React.memo<ChatInterfaceProps>(({ assistant }) => {
           args?: unknown;
           input?: unknown;
         }> = [];
+
         if (
           message.additional_kwargs?.tool_calls &&
           Array.isArray(message.additional_kwargs.tool_calls)
@@ -148,6 +232,7 @@ export const ChatInterface = React.memo<ChatInterfaceProps>(({ assistant }) => {
           );
           toolCallsInMessage.push(...toolUseBlocks);
         }
+
         const toolCallsWithStatus = toolCallsInMessage.map(
           (toolCall: {
             id?: string;
@@ -167,6 +252,7 @@ export const ChatInterface = React.memo<ChatInterfaceProps>(({ assistant }) => {
               toolCall.args ||
               toolCall.input ||
               {};
+
             return {
               id: toolCall.id || `tool-${Math.random()}`,
               name,
@@ -175,6 +261,7 @@ export const ChatInterface = React.memo<ChatInterfaceProps>(({ assistant }) => {
             } as ToolCall;
           }
         );
+
         messageMap.set(message.id!, {
           message,
           toolCalls: toolCallsWithStatus,
@@ -184,13 +271,16 @@ export const ChatInterface = React.memo<ChatInterfaceProps>(({ assistant }) => {
         if (!toolCallId) {
           return;
         }
+
         for (const [, data] of messageMap.entries()) {
           const toolCallIndex = data.toolCalls.findIndex(
-            (tc: ToolCall) => tc.id === toolCallId
+            (toolCall: ToolCall) => toolCall.id === toolCallId
           );
+
           if (toolCallIndex === -1) {
             continue;
           }
+
           data.toolCalls[toolCallIndex] = {
             ...data.toolCalls[toolCallIndex],
             status: "completed" as const,
@@ -205,6 +295,7 @@ export const ChatInterface = React.memo<ChatInterfaceProps>(({ assistant }) => {
         });
       }
     });
+
     const processedArray = Array.from(messageMap.values());
     return processedArray.map((data, index) => {
       const prevMessage = index > 0 ? processedArray[index - 1].message : null;
@@ -216,30 +307,133 @@ export const ChatInterface = React.memo<ChatInterfaceProps>(({ assistant }) => {
   }, [messages, interrupt]);
 
   const groupedTodos = {
-    in_progress: todos.filter((t) => t.status === "in_progress"),
-    pending: todos.filter((t) => t.status === "pending"),
-    completed: todos.filter((t) => t.status === "completed"),
+    in_progress: todos.filter((todo) => todo.status === "in_progress"),
+    pending: todos.filter((todo) => todo.status === "pending"),
+    completed: todos.filter((todo) => todo.status === "completed"),
   };
 
   const hasTasks = todos.length > 0;
   const hasFiles = Object.keys(files).length > 0;
 
-  // Parse out any action requests or review configs from the interrupt
-  const actionRequestsMap: Map<string, ActionRequest> | null = useMemo(() => {
-    const actionRequests =
-      interrupt?.value && (interrupt.value as any)["action_requests"];
-    if (!actionRequests) return new Map<string, ActionRequest>();
-    return new Map(actionRequests.map((ar: ActionRequest) => [ar.name, ar]));
+  const toolApprovalInterrupt = useMemo(() => {
+    return findToolApprovalInterruptData(interrupt?.value);
   }, [interrupt]);
 
-  const reviewConfigsMap: Map<string, ReviewConfig> | null = useMemo(() => {
-    const reviewConfigs =
-      interrupt?.value && (interrupt.value as any)["review_configs"];
-    if (!reviewConfigs) return new Map<string, ReviewConfig>();
-    return new Map(
-      reviewConfigs.map((rc: ReviewConfig) => [rc.actionName, rc])
-    );
-  }, [interrupt]);
+  const genericInterruptPrompt = useMemo(() => {
+    if (toolApprovalInterrupt) {
+      return null;
+    }
+
+    const interruptValue = interrupt?.value;
+    if (typeof interruptValue === "string" && interruptValue.trim() !== "") {
+      return interruptValue;
+    }
+
+    if (!isObject(interruptValue)) {
+      return null;
+    }
+
+    const promptCandidates = [
+      interruptValue["message"],
+      interruptValue["prompt"],
+      interruptValue["description"],
+    ];
+
+    for (const candidate of promptCandidates) {
+      if (typeof candidate === "string" && candidate.trim() !== "") {
+        return candidate;
+      }
+    }
+
+    return null;
+  }, [interrupt, toolApprovalInterrupt]);
+
+  const actionRequestsMap = useMemo(() => {
+    const actionRequests = toolApprovalInterrupt?.action_requests ?? [];
+    return new Map(actionRequests.map((actionRequest) => [actionRequest.name, actionRequest]));
+  }, [toolApprovalInterrupt]);
+
+  const reviewConfigsMap = useMemo(() => {
+    const reviewConfigs = toolApprovalInterrupt?.review_configs ?? [];
+    return new Map(reviewConfigs.map((reviewConfig) => [reviewConfig.actionName, reviewConfig]));
+  }, [toolApprovalInterrupt]);
+
+  const hasToolApprovalInterrupt = actionRequestsMap.size > 0;
+  const hasInterrupt = interrupt !== undefined;
+
+  const hasVisibleInterruptToolCall = useMemo(() => {
+    if (actionRequestsMap.size === 0) {
+      return false;
+    }
+
+    const actionRequestNames = new Set(actionRequestsMap.keys());
+    return processedMessages.some((processedMessage) => {
+      return processedMessage.toolCalls.some((toolCall) => {
+        return actionRequestNames.has(toolCall.name);
+      });
+    });
+  }, [actionRequestsMap, processedMessages]);
+
+  const standaloneInterruptActionRequest = actionRequestsMap.values().next()
+    .value as ActionRequest | undefined;
+
+  const standaloneInterruptReviewConfig = standaloneInterruptActionRequest
+    ? reviewConfigsMap.get(standaloneInterruptActionRequest.name)
+    : undefined;
+
+  const showStandaloneToolApproval =
+    !isLoading &&
+    hasToolApprovalInterrupt &&
+    hasVisibleInterruptToolCall === false &&
+    standaloneInterruptActionRequest !== undefined;
+
+  const showInterruptedActions =
+    !isLoading &&
+    hasToolApprovalInterrupt === false &&
+    genericInterruptPrompt == null &&
+    (threadStatus === "interrupted" || hasInterrupt);
+
+  const handleSubmit = useCallback(
+    (e?: FormEvent) => {
+      if (e) {
+        e.preventDefault();
+      }
+
+      const messageText = input.trim();
+      if (!messageText || isLoading || !assistant) {
+        return;
+      }
+
+      if (interrupt && !toolApprovalInterrupt) {
+        resumeInterrupt(messageText);
+        setInput("");
+        return;
+      }
+
+      sendMessage(messageText);
+      setInput("");
+    },
+    [
+      assistant,
+      input,
+      interrupt,
+      isLoading,
+      resumeInterrupt,
+      sendMessage,
+      toolApprovalInterrupt,
+    ]
+  );
+
+  const handleKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+      if (submitDisabled) return;
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        handleSubmit();
+      }
+    },
+    [handleSubmit, submitDisabled]
+  );
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
@@ -259,9 +453,10 @@ export const ChatInterface = React.memo<ChatInterfaceProps>(({ assistant }) => {
             <>
               {processedMessages.map((data, index) => {
                 const messageUi = ui?.filter(
-                  (u: any) => u.metadata?.message_id === data.message.id
+                  (uiItem: any) => uiItem.metadata?.message_id === data.message.id
                 );
                 const isLastMessage = index === processedMessages.length - 1;
+
                 return (
                   <ChatMessage
                     key={data.message.id}
@@ -299,7 +494,7 @@ export const ChatInterface = React.memo<ChatInterfaceProps>(({ assistant }) => {
                 <>
                   {(() => {
                     const activeTask = todos.find(
-                      (t) => t.status === "in_progress"
+                      (todo) => todo.status === "in_progress"
                     );
 
                     const totalTasks = todos.length;
@@ -456,8 +651,8 @@ export const ChatInterface = React.memo<ChatInterfaceProps>(({ assistant }) => {
                   >
                     {metaOpen === "tasks" &&
                       Object.entries(groupedTodos)
-                        .filter(([_, todos]) => todos.length > 0)
-                        .map(([status, todos]) => (
+                        .filter(([_, todoList]) => todoList.length > 0)
+                        .map(([status, todoList]) => (
                           <div
                             key={status}
                             className="mb-4"
@@ -472,7 +667,7 @@ export const ChatInterface = React.memo<ChatInterfaceProps>(({ assistant }) => {
                               }
                             </h3>
                             <div className="grid grid-cols-[auto_1fr] gap-3 rounded-sm p-1 pl-0 text-sm">
-                              {todos.map((todo, index) => (
+                              {todoList.map((todo, index) => (
                                 <Fragment key={`${status}_${todo.id}_${index}`}>
                                   {getStatusIcon(todo.status, "mt-0.5")}
                                   <span className="break-words text-inherit">
@@ -500,6 +695,63 @@ export const ChatInterface = React.memo<ChatInterfaceProps>(({ assistant }) => {
               )}
             </div>
           )}
+
+          {showStandaloneToolApproval && standaloneInterruptActionRequest && (
+            <div className="border-t border-border px-[18px] py-4">
+              <ToolApprovalInterrupt
+                actionRequest={standaloneInterruptActionRequest}
+                reviewConfig={standaloneInterruptReviewConfig}
+                onResume={resumeInterrupt}
+                isLoading={isLoading}
+              />
+            </div>
+          )}
+
+          {genericInterruptPrompt && !isLoading && (
+            <div className="border-t border-border px-[18px] py-3 text-sm">
+              <p className="font-medium text-foreground">Input required</p>
+              <p className="mt-1 whitespace-pre-wrap text-muted-foreground">
+                {genericInterruptPrompt}
+              </p>
+              {(() => {
+                const interruptValue = interrupt?.value;
+                if (interruptValue != null && typeof interruptValue === "object") {
+                  return (
+                    <details className="mt-2">
+                      <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">
+                        View interrupt data
+                      </summary>
+                      <pre className="mt-1 overflow-x-auto whitespace-pre-wrap rounded-sm border border-border bg-muted/40 p-2 font-mono text-xs text-muted-foreground">
+                        {JSON.stringify(interruptValue, null, 2)}
+                      </pre>
+                    </details>
+                  );
+                }
+                return null;
+              })()}
+            </div>
+          )}
+
+          {showInterruptedActions && (
+            <div className="flex items-center justify-between gap-3 border-t border-border px-[18px] py-3 text-sm">
+              <div className="min-w-0">
+                <p className="font-medium text-foreground">Run interrupted</p>
+                <p className="text-muted-foreground">
+                  Continue from the latest checkpoint or send a new message.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => continueStream()}
+                className="flex-shrink-0"
+              >
+                <Play size={14} />
+                <span>Continue</span>
+              </Button>
+            </div>
+          )}
+
           <form
             onSubmit={handleSubmit}
             className="flex flex-col"
@@ -509,7 +761,13 @@ export const ChatInterface = React.memo<ChatInterfaceProps>(({ assistant }) => {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder={isLoading ? "Running..." : "Write your message..."}
+              placeholder={
+                isLoading
+                  ? "Running..."
+                  : genericInterruptPrompt
+                    ? "Reply to continue..."
+                    : "Write your message..."
+              }
               className="font-inherit field-sizing-content flex-1 resize-none border-0 bg-transparent px-[18px] pb-[13px] pt-[14px] text-sm leading-7 text-primary outline-none placeholder:text-tertiary"
               rows={1}
             />
@@ -529,7 +787,7 @@ export const ChatInterface = React.memo<ChatInterfaceProps>(({ assistant }) => {
                   ) : (
                     <>
                       <ArrowUp size={18} />
-                      <span>Send</span>
+                      <span>{genericInterruptPrompt ? "Resume" : "Send"}</span>
                     </>
                   )}
                 </Button>

@@ -7,8 +7,9 @@ import { ConfigDialog } from "@/app/components/ConfigDialog";
 import { Button } from "@/components/ui/button";
 import { Assistant } from "@langchain/langgraph-sdk";
 import { ClientProvider, useClient } from "@/providers/ClientProvider";
-import { Settings, MessagesSquare, SquarePen } from "lucide-react";
+import { Settings, MessagesSquare, SquarePen, Inbox } from "lucide-react";
 import {
+  
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
@@ -16,6 +17,9 @@ import {
 import { ThreadList } from "@/app/components/ThreadList";
 import { ChatProvider } from "@/providers/ChatProvider";
 import { ChatInterface } from "@/app/components/ChatInterface";
+import { InboxView } from "@/app/components/InboxView";
+import { useInboxThreads } from "@/app/hooks/useInboxThreads";
+import { cn } from "@/lib/utils";
 
 interface HomePageInnerProps {
   config: StandaloneConfig;
@@ -33,10 +37,14 @@ function HomePageInner({
   const client = useClient();
   const [threadId, setThreadId] = useQueryState("threadId");
   const [sidebar, setSidebar] = useQueryState("sidebar");
+  const [view, setView] = useQueryState("view");
 
   const [mutateThreads, setMutateThreads] = useState<(() => void) | null>(null);
   const [interruptCount, setInterruptCount] = useState(0);
   const [assistant, setAssistant] = useState<Assistant | null>(null);
+
+  const { interruptCount: inboxCount, refresh: refreshInbox } =
+    useInboxThreads();
 
   const fetchAssistant = useCallback(async () => {
     const isUUID =
@@ -130,6 +138,23 @@ function HomePageInner({
                 )}
               </Button>
             )}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setView(view === "inbox" ? null : "inbox")}
+              className={cn(
+                "rounded-md border border-border bg-card p-3 text-foreground hover:bg-accent",
+                view === "inbox" && "border-primary bg-accent"
+              )}
+            >
+              <Inbox className="mr-2 h-4 w-4" />
+              Inbox
+              {inboxCount > 0 && (
+                <span className="ml-2 inline-flex min-h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] text-destructive-foreground">
+                  {inboxCount}
+                </span>
+              )}
+            </Button>
           </div>
           <div className="flex items-center gap-2">
             <div className="text-sm text-muted-foreground">
@@ -158,45 +183,58 @@ function HomePageInner({
         </header>
 
         <div className="flex-1 overflow-hidden">
-          <ResizablePanelGroup
-            direction="horizontal"
-            autoSaveId="standalone-chat"
-          >
-            {sidebar && (
-              <>
-                <ResizablePanel
-                  id="thread-history"
-                  order={1}
-                  defaultSize={25}
-                  minSize={20}
-                  className="relative min-w-[380px]"
-                >
-                  <ThreadList
-                    onThreadSelect={async (id) => {
-                      await setThreadId(id);
-                    }}
-                    onMutateReady={(fn) => setMutateThreads(() => fn)}
-                    onClose={() => setSidebar(null)}
-                    onInterruptCountChange={setInterruptCount}
-                  />
-                </ResizablePanel>
-                <ResizableHandle />
-              </>
-            )}
-
-            <ResizablePanel
-              id="chat"
-              className="relative flex flex-col"
-              order={2}
+          {view === "inbox" ? (
+            <InboxView
+              onThreadSelect={async (id) => {
+                await setThreadId(id);
+                await setView(null);
+              }}
+              selectedThreadId={threadId}
+            />
+          ) : (
+            <ResizablePanelGroup
+              direction="horizontal"
+              autoSaveId="standalone-chat"
             >
-              <ChatProvider
-                activeAssistant={assistant}
-                onHistoryRevalidate={() => mutateThreads?.()}
+              {sidebar && (
+                <>
+                  <ResizablePanel
+                    id="thread-history"
+                    order={1}
+                    defaultSize={25}
+                    minSize={20}
+                    className="relative min-w-[380px]"
+                  >
+                    <ThreadList
+                      onThreadSelect={async (id) => {
+                        await setThreadId(id);
+                      }}
+                      onMutateReady={(fn) => setMutateThreads(() => fn)}
+                      onClose={() => setSidebar(null)}
+                      onInterruptCountChange={setInterruptCount}
+                    />
+                  </ResizablePanel>
+                  <ResizableHandle />
+                </>
+              )}
+
+              <ResizablePanel
+                id="chat"
+                className="relative flex flex-col"
+                order={2}
               >
-                <ChatInterface assistant={assistant} />
-              </ChatProvider>
-            </ResizablePanel>
-          </ResizablePanelGroup>
+                <ChatProvider
+                  activeAssistant={assistant}
+                  onHistoryRevalidate={() => {
+                    mutateThreads?.();
+                    refreshInbox();
+                  }}
+                >
+                  <ChatInterface assistant={assistant} />
+                </ChatProvider>
+              </ResizablePanel>
+            </ResizablePanelGroup>
+          )}
         </div>
       </div>
     </>

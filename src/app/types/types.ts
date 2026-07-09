@@ -1,3 +1,5 @@
+export type InterruptSchemaType = "review" | "agent_inbox";
+
 export interface ToolCall {
   id: string;
   name: string;
@@ -40,18 +42,43 @@ export interface InterruptData {
   scope?: string;
 }
 
+export interface HumanInterruptConfig {
+  allow_ignore: boolean;
+  allow_respond: boolean;
+  allow_edit: boolean;
+  allow_accept: boolean;
+}
+
+export interface HumanInterrupt {
+  action_request: {
+    action: string;
+    args: Record<string, unknown>;
+  };
+  config: HumanInterruptConfig;
+  description?: string;
+}
+
+export type HumanResponse =
+  | { type: "accept"; args: { action: string; args: Record<string, unknown> } }
+  | { type: "ignore"; args: null }
+  | { type: "response"; args: string }
+  | { type: "edit"; args: { action: string; args: Record<string, unknown> } };
+
 export interface ActionRequest {
   name: string;
   args: Record<string, unknown>;
   description?: string;
+  originalActionName?: string;
 }
 
 export interface ReviewConfig {
   actionName: string;
   allowedDecisions?: string[];
+  schema?: InterruptSchemaType;
 }
 
 export interface ToolApprovalInterruptData {
   action_requests: ActionRequest[];
   review_configs?: ReviewConfig[];
+  schema?: InterruptSchemaType;
 }

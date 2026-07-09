@@ -3,9 +3,14 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { AlertCircle, Check, X, Pencil } from "lucide-react";
-import type { ActionRequest, ReviewConfig } from "@/app/types/types";
+import { AlertCircle, Check, X, Pencil, MessageSquare, XCircle } from "lucide-react";
+import type {
+  ActionRequest,
+  ReviewConfig,
+  InterruptSchemaType,
+} from "@/app/types/types";
 import { cn } from "@/lib/utils";
+import { MarkdownContent } from "@/app/components/MarkdownContent";
 
 interface ToolApprovalInterruptProps {
   actionRequest: ActionRequest;
@@ -13,6 +18,12 @@ interface ToolApprovalInterruptProps {
   onResume: (value: any) => void;
   isLoading?: boolean;
 }
+
+const getInterruptSchema = (
+  reviewConfig?: ReviewConfig
+): InterruptSchemaType => {
+  return reviewConfig?.schema ?? "review";
+};
 
 export function ToolApprovalInterrupt({
   actionRequest,
@@ -25,13 +36,27 @@ export function ToolApprovalInterrupt({
   const [editedArgs, setEditedArgs] = useState<Record<string, unknown>>({});
   const [showRejectionInput, setShowRejectionInput] = useState(false);
 
-  const allowedDecisions = reviewConfig?.allowedDecisions ?? [
-    "approve",
-    "reject",
-    "edit",
-  ];
+  const schema = getInterruptSchema(reviewConfig);
+
+  const allowedDecisions = reviewConfig?.allowedDecisions ??
+    (schema === "agent_inbox"
+      ? ["approve", "edit", "respond", "ignore"]
+      : ["approve", "reject", "edit"]);
 
   const handleApprove = () => {
+    if (schema === "agent_inbox") {
+      onResume([
+        {
+          type: "accept",
+          args: {
+            action: actionRequest.originalActionName ?? actionRequest.name,
+            args: actionRequest.args,
+          },
+        },
+      ]);
+      return;
+    }
+
     onResume({
       decisions: [{ type: "approve" }],
     });
@@ -39,6 +64,16 @@ export function ToolApprovalInterrupt({
 
   const handleReject = () => {
     if (showRejectionInput) {
+      if (schema === "agent_inbox") {
+        onResume([
+          {
+            type: "response",
+            args: rejectionMessage.trim(),
+          },
+        ]);
+        return;
+      }
+
       onResume({
         decisions: [
           {
@@ -53,6 +88,16 @@ export function ToolApprovalInterrupt({
   };
 
   const handleRejectConfirm = () => {
+    if (schema === "agent_inbox") {
+      onResume([
+        {
+          type: "response",
+          args: rejectionMessage.trim(),
+        },
+      ]);
+      return;
+    }
+
     onResume({
       decisions: [
         {
@@ -65,17 +110,30 @@ export function ToolApprovalInterrupt({
 
   const handleEdit = () => {
     if (isEditing) {
-      onResume({
-        decisions: [
+      if (schema === "agent_inbox") {
+        onResume([
           {
             type: "edit",
-            edited_action: {
-              name: actionRequest.name,
+            args: {
+              action:
+                actionRequest.originalActionName ?? actionRequest.name,
               args: editedArgs,
             },
           },
-        ],
-      });
+        ]);
+      } else {
+        onResume({
+          decisions: [
+            {
+              type: "edit",
+              edited_action: {
+                name: actionRequest.name,
+                args: editedArgs,
+              },
+            },
+          ],
+        });
+      }
       setIsEditing(false);
       setEditedArgs({});
     }
@@ -113,15 +171,15 @@ export function ToolApprovalInterrupt({
           className="text-yellow-600 dark:text-yellow-400"
         />
         <span className="text-xs font-semibold uppercase tracking-wider">
-          Approval Required
+          {schema === "agent_inbox" ? "Action Required" : "Approval Required"}
         </span>
       </div>
 
       {/* Description */}
       {actionRequest.description && (
-        <p className="mb-3 text-sm text-muted-foreground">
-          {actionRequest.description}
-        </p>
+        <div className="mb-3 max-h-40 overflow-y-auto text-sm">
+          <MarkdownContent content={actionRequest.description} />
+        </div>
       )}
 
       {/* Tool Info Card */}
@@ -172,9 +230,20 @@ export function ToolApprovalInterrupt({
             <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
               Arguments
             </span>
-            <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-all rounded-sm border border-border bg-muted/40 p-2 font-mono text-xs text-foreground">
-              {JSON.stringify(actionRequest.args, null, 2)}
-            </pre>
+            <div className="mt-2 max-h-60 space-y-2 overflow-y-auto">
+              {Object.entries(actionRequest.args).map(([key, value]) => (
+                <div key={key} className="rounded-sm border border-border">
+                  <div className="flex items-center justify-between bg-muted/30 p-2 text-xs font-mono font-medium text-foreground">
+                    {key}
+                  </div>
+                  <div className="border-t border-border bg-muted/20 p-2">
+                    <pre className="m-0 overflow-x-auto whitespace-pre-wrap break-all font-mono text-xs text-foreground">
+                      {typeof value === "string" ? value : JSON.stringify(value, null, 2)}
+                    </pre>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </div>
@@ -183,12 +252,18 @@ export function ToolApprovalInterrupt({
       {showRejectionInput && !isEditing && (
         <div className="mb-4">
           <label className="mb-2 block text-xs font-medium text-foreground">
-            Rejection Message (optional)
+            {schema === "agent_inbox"
+              ? "Response to agent (optional)"
+              : "Rejection Message (optional)"}
           </label>
           <Textarea
             value={rejectionMessage}
             onChange={(e) => setRejectionMessage(e.target.value)}
-            placeholder="Explain why you're rejecting this action..."
+            placeholder={
+              schema === "agent_inbox"
+                ? "Tell the agent what to change or provide guidance..."
+                : "Explain why you're rejecting this action..."
+            }
             className="text-sm"
             rows={2}
             disabled={isLoading}
@@ -232,26 +307,29 @@ export function ToolApprovalInterrupt({
               Cancel
             </Button>
             <Button
-              variant="destructive"
+              variant={schema === "agent_inbox" ? "default" : "destructive"}
               size="sm"
               onClick={handleRejectConfirm}
               disabled={isLoading}
             >
-              {isLoading ? "Rejecting..." : "Confirm Reject"}
+              {isLoading
+                ? (schema === "agent_inbox" ? "Sending..." : "Rejecting...")
+                : (schema === "agent_inbox" ? "Send Response" : "Confirm Reject")}
             </Button>
           </>
         ) : (
           <>
-            {allowedDecisions.includes("reject") && (
+            {(allowedDecisions.includes("reject") ||
+              allowedDecisions.includes("respond")) && (
               <Button
                 variant="outline"
                 size="sm"
                 onClick={handleReject}
                 disabled={isLoading}
-                className="text-destructive hover:bg-destructive/10"
+                className={cn(schema !== "agent_inbox" && "text-destructive hover:bg-destructive/10")}
               >
-                <X size={14} />
-                Reject
+                {schema === "agent_inbox" ? <MessageSquare size={14} /> : <X size={14} />}
+                {schema === "agent_inbox" ? "Respond" : "Reject"}
               </Button>
             )}
             {allowedDecisions.includes("edit") && (
@@ -263,6 +341,24 @@ export function ToolApprovalInterrupt({
               >
                 <Pencil size={14} />
                 Edit
+              </Button>
+            )}
+            {allowedDecisions.includes("ignore") && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  onResume([
+                    {
+                      type: "ignore",
+                      args: null,
+                    },
+                  ])
+                }
+                disabled={isLoading}
+              >
+                <XCircle size={14} />
+                Ignore
               </Button>
             )}
             {allowedDecisions.includes("approve") && (
