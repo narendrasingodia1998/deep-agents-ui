@@ -178,7 +178,7 @@ export function ToolApprovalInterrupt({
 
       {/* Description */}
       {actionRequest.description && (
-        <div className="mb-4 text-sm [&_h1]:!mt-0 [&_h1]:!mb-2 [&_h2]:!mt-0 [&_h2]:!mb-2 [&_h3]:!mt-0 [&_h3]:!mb-2 [&_h4]:!mt-0 [&_h4]:!mb-2 [&_p]:!mb-2">
+        <div className="mb-4 max-h-80 overflow-y-auto text-sm [&_h1]:!mt-0 [&_h1]:!mb-2 [&_h2]:!mt-0 [&_h2]:!mb-2 [&_h3]:!mt-0 [&_h3]:!mb-2 [&_h4]:!mt-0 [&_h4]:!mb-2 [&_p]:!mb-2">
           <MarkdownContent content={actionRequest.description} />
         </div>
       )}
