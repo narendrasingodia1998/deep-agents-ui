@@ -237,7 +237,7 @@ export function ToolApprovalInterrupt({
           </div>
         ) : showArgs ? (
           <div className="border-t border-border p-3">
-            <div className="space-y-2">
+            <div className="max-h-60 space-y-2 overflow-y-auto">
               {Object.entries(actionRequest.args).map(([key, value]) => (
                 <div key={key} className="rounded-sm border border-border">
                   <div className="bg-muted/30 p-2 text-xs font-mono font-medium text-foreground">
